@@ -27,27 +27,25 @@ Both run on every update to the PR, including changes outside Terraform.
 Each checks formatting, initializes its own GCS backend, validates the
 configuration and runs a plan. A successful plan can propose changes.
 Review the Plan step in both job logs before merging. Neither job applies
-changes or uploads a saved plan. Fork and Dependabot PRs skip these jobs
-because they need private state and Google credentials.
+changes or uploads a saved plan. These checks run only for the repository
+owner's own PRs from branches in this repository, triggered or rerun by the
+owner. Forks and bot PRs skip both checks.
 
 ### GitHub credentials
 
-| Scope | Secret | Purpose |
-| --- | --- | --- |
-| Repository Actions secrets | `GCP_TF_PLAN_KEY` | Dedicated planning service account for PRs |
-| `GCP_Terraform` environment | `GCP_TF_KEY` | Production service account `github-tf` for manual runs from `master` |
+Both Terraform workflows use the `GCP_TF_KEY` secret in the
+`GCP_Terraform` environment. Its value is the raw JSON key for `github-tf`.
+This account can write production resources and state. PR code runs with
+those permissions even when the workflow only calls `terraform plan`.
+Only run plans on code you trust, including changes to providers and modules.
 
-Both actions expect raw service account JSON. Keep the production key out of
-repository secrets. In **Settings → Environments → GCP_Terraform**, restrict
-deployment branches to `master` and configure any required reviewers.
-
-Give the planning account read access to the resources Terraform refreshes,
-including the website bucket's IAM policy. On the existing state bucket,
-allow object reads and listing. Use an [IAM condition](https://cloud.google.com/iam/docs/conditions-resource-attributes)
-to limit object creation and deletion to `state_bucket/default.tflock` and
-`website/default.tflock` for state locking. Initialize new state objects
-with a trusted account first. Only trusted contributors should be able to
-push branches that can read private state.
+In **Settings → Environments → GCP_Terraform**, the [deployment branch rules](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)
+for this setup are `master` for manual production runs and
+`refs/pull/*/merge` for PR plans. A rule for `master` alone blocks PR plans.
+The PR pattern covers all PRs at the environment level. The owner checks
+above live in the workflow and can be changed by anyone with write access.
+Restrict repository write access and use environment review before granting
+other contributors access.
 
 ### Manual Terraform runs
 

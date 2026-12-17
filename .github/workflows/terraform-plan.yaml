@@ -14,8 +14,14 @@ concurrency:
 jobs:
   plan:
     name: Terraform plan (${{ matrix.root }})
-    # Only trusted repository branches can use the GCP key and private state.
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]'
+    # The environment key can apply changes. Only the owner may run these
+    # plans, on their own PRs from this repository, including on reruns.
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login == github.repository_owner &&
+      github.actor == github.repository_owner &&
+      github.triggering_actor == github.repository_owner
+    environment: GCP_Terraform
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -45,7 +51,7 @@ jobs:
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
         with:
-          credentials_json: ${{ secrets.GCP_TF_PLAN_KEY }}
+          credentials_json: ${{ secrets.GCP_TF_KEY }}
 
       - name: Initialize
         run: terraform init -lockfile=readonly -no-color
