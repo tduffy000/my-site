@@ -1,0 +1,74 @@
+name: Terraform production
+run-name: "${{ (github.event_name == 'push' || inputs.apply) && 'Apply' || 'Plan' }} ${{ inputs.root || 'both roots' }} on ${{ github.ref_name }}"
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+    inputs:
+      root:
+        description: Terraform root
+        type: choice
+        required: true
+        options:
+          - website
+          - state_bucket
+      apply:
+        description: Apply the newly generated plan immediately
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: terraform-production
+  cancel-in-progress: false
+
+jobs:
+  terraform:
+    name: Production (${{ matrix.root }})
+    if: >-
+      github.ref == 'refs/heads/master' &&
+      (github.event_name == 'push' || inputs.root == 'state_bucket' || inputs.root == 'website')
+    strategy:
+      max-parallel: 1
+      matrix:
+        root: ${{ fromJSON(github.event_name == 'push' && '["state_bucket","website"]' || format('["{0}"]', inputs.root)) }}
+    environment: GCP_Terraform
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: terraform/gcp/${{ matrix.root }}
+    env:
+      TF_IN_AUTOMATION: "true"
+      TF_INPUT: "false"
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          credentials_json: ${{ secrets.GCP_TF_KEY }}
+
+      - name: Initialize
+        run: terraform init -lockfile=readonly -no-color
+
+      - name: Validate
+        run: terraform validate -no-color
+
+      - name: Plan
+        run: terraform plan -lock-timeout=2m -no-color -out=production.tfplan
+
+      - name: Apply
+        if: github.event_name == 'push' || inputs.apply
+        run: terraform apply -lock-timeout=2m -no-color production.tfplan
