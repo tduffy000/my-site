@@ -66,3 +66,7 @@ output "dns_managed_zone_id" {
   value = module.dns.dns_managed_zone_id
 }
 
+output "dns_name_servers" {
+  description = "Use these nameservers at Squarespace after checking the DNS records and DNSSEC."
+  value       = module.dns.name_servers
+}

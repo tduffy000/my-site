@@ -1,9 +1,15 @@
-variable "dns_name" {}
-variable "visibility" {}
-variable "root_target_ips" {
-  type = list(string)
+variable "dns_name" {
+  type = string
 }
-variable "www_target_ips" {
-  type = list(string)
+
+variable "visibility" {
+  type = string
 }
-variable "ttl" {}
+
+variable "target_ip" {
+  type = string
+}
+
+variable "ttl" {
+  type = number
+}

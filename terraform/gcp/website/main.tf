@@ -1,30 +1,38 @@
+resource "google_project_service" "compute" {
+  service            = "compute.googleapis.com"
+  disable_on_destroy = false
+}
+
+resource "google_project_service" "dns" {
+  service            = "dns.googleapis.com"
+  disable_on_destroy = false
+}
+
 module "static-site-bucket" {
   source = "./storage_bucket"
 
-  bucket_name      = local.bucket_name
-  bucket_location  = local.bucket_location
-  main_page_suffix = local.main_page_suffix
-  not_found_page   = local.not_found_page
-  cors_origin      = local.cors_origin
-  cors_max_age     = local.cors_max_age
+  bucket_name      = "${var.project_id}-public"
+  bucket_location  = upper(local.region)
+  main_page_suffix = "index.html"
+  not_found_page   = "404.html"
 }
 
 module "https_lb_to_backend_bucket" {
   source = "./load_balancer"
 
-  bucket_name = local.bucket_name
+  bucket_name = module.static-site-bucket.bucket_name
+  domain      = local.domain
+
+  depends_on = [google_project_service.compute]
 }
 
 module "dns" {
   source = "./dns"
 
-  dns_name   = local.dns_name
-  visibility = local.dns_visibility
-  root_target_ips = [
-    module.https_lb_to_backend_bucket.https_global_forwarding_rule_ip_address,
-  ]
-  www_target_ips = [
-    module.https_lb_to_backend_bucket.www_https_global_forwarding_rule_ip_address,
-  ]
-  ttl = 300
+  dns_name   = "${local.domain}."
+  visibility = "public"
+  target_ip  = module.https_lb_to_backend_bucket.https_global_forwarding_rule_ip_address
+  ttl        = 300
+
+  depends_on = [google_project_service.dns]
 }

@@ -1,29 +1,43 @@
 resource "google_compute_backend_bucket" "site" {
   name        = "static-bucket"
   bucket_name = var.bucket_name
-  enable_cdn  = false
+  enable_cdn  = true
+
+  cdn_policy {
+    cache_mode = "CACHE_ALL_STATIC"
+  }
 }
 
-resource "google_compute_global_address" "www-site" {
-  name         = "www-site-external-address"
+resource "google_compute_global_address" "site" {
+  name         = "site-external-address"
   ip_version   = "IPV4"
   address_type = "EXTERNAL"
 }
 
-resource "google_compute_global_address" "root-site" {
-  name         = "root-site-external-address"
-  ip_version   = "IPV4"
-  address_type = "EXTERNAL"
-}
-
-/** ROOT */
 resource "google_compute_managed_ssl_certificate" "main" {
-  provider = google-beta
-
   name = "site-ssl-cert"
 
   managed {
-    domains = ["thomasduffy.io."]
+    domains = [var.domain, "www.${var.domain}"]
+  }
+}
+
+resource "google_compute_url_map" "bucket" {
+  name            = "static-bucket-url-map"
+  default_service = google_compute_backend_bucket.site.id
+
+  host_rule {
+    hosts        = ["www.${var.domain}"]
+    path_matcher = "www"
+  }
+
+  path_matcher {
+    name = "www"
+
+    default_url_redirect {
+      host_redirect = var.domain
+      strip_query   = false
+    }
   }
 }
 
@@ -33,86 +47,33 @@ resource "google_compute_target_https_proxy" "main" {
   ssl_certificates = [google_compute_managed_ssl_certificate.main.id]
 }
 
-resource "google_compute_url_map" "bucket" {
-  name            = "static-bucket-url-map"
-  default_service = google_compute_backend_bucket.site.id
-
-  host_rule {
-    hosts        = ["thomasduffy.io"]
-    path_matcher = "static-bucket"
-  }
-
-  path_matcher {
-    name            = "static-bucket"
-    default_service = google_compute_backend_bucket.site.id
-
-    path_rule {
-      paths   = ["/"]
-      service = google_compute_backend_bucket.site.id
-    }
-  }
-}
-
 resource "google_compute_global_forwarding_rule" "https" {
-  name       = "https-rule"
-  target     = google_compute_target_https_proxy.main.id
-  port_range = 443
-  ip_address = google_compute_global_address.root-site.address
+  name                  = "https-rule"
+  load_balancing_scheme = "EXTERNAL_MANAGED"
+  target                = google_compute_target_https_proxy.main.id
+  port_range            = 443
+  ip_address            = google_compute_global_address.site.address
 }
 
-/** WWW */
-resource "google_compute_managed_ssl_certificate" "www" {
-  provider = google-beta
-
-  name = "site-www-ssl-cert"
-
-  managed {
-    domains = ["www.thomasduffy.io."]
-  }
-}
-
-resource "google_compute_target_https_proxy" "www" {
-  name             = "my-site-www-https-proxy"
-  url_map          = google_compute_url_map.bucket.id
-  ssl_certificates = [google_compute_managed_ssl_certificate.www.id]
-}
-
-resource "google_compute_global_forwarding_rule" "www-https" {
-  name       = "www-https-rule"
-  target     = google_compute_target_https_proxy.www.id
-  port_range = 443
-  ip_address = google_compute_global_address.www-site.address
-}
-
-/** HTTP(S) Redirect*/
 resource "google_compute_url_map" "redirect" {
   name = "http-redirect-url-map"
+
   default_url_redirect {
+    host_redirect  = var.domain
     https_redirect = true
     strip_query    = false
   }
 }
 
-resource "google_compute_target_http_proxy" "www" {
-  name    = "my-site-www-http-proxy"
+resource "google_compute_target_http_proxy" "redirect" {
+  name    = "my-site-http-proxy"
   url_map = google_compute_url_map.redirect.id
 }
 
-resource "google_compute_global_forwarding_rule" "www-http" {
-  name       = "www-http-rule"
-  target     = google_compute_target_http_proxy.www.id
-  port_range = 80
-  ip_address = google_compute_global_address.www-site.address
-}
-
-resource "google_compute_target_http_proxy" "root" {
-  name    = "my-site-root-http-proxy"
-  url_map = google_compute_url_map.redirect.id
-}
-
-resource "google_compute_global_forwarding_rule" "root-http" {
-  name       = "root-http-rule"
-  target     = google_compute_target_http_proxy.root.id
-  port_range = 80
-  ip_address = google_compute_global_address.root-site.address
+resource "google_compute_global_forwarding_rule" "http" {
+  name                  = "http-rule"
+  load_balancing_scheme = "EXTERNAL_MANAGED"
+  target                = google_compute_target_http_proxy.redirect.id
+  port_range            = 80
+  ip_address            = google_compute_global_address.site.address
 }
