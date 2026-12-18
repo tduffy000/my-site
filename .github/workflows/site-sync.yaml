@@ -1,0 +1,41 @@
+name: site-sync
+
+on:
+  workflow_run:
+    workflows: ["Terraform production"]
+    branches: [master]
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Sync static site to Cloud Storage
+    # Only pushes apply both Terraform roots. Manual runs can be plan-only.
+    if: >-
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'success'
+    concurrency:
+      group: site-sync
+      cancel-in-progress: false
+    environment: GCP_Terraform
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          credentials_json: ${{ secrets.GCP_TF_KEY }}
+
+      - name: Set up Google Cloud CLI
+        uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+
+      - name: Sync site files
+        run: gcloud storage rsync --recursive --checksums-only site/public gs://thomas-duffy-prsnl-website-public

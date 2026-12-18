@@ -56,7 +56,16 @@ Inspect the plan and commit before running again with **Apply** checked.
 That run creates a fresh plan and immediately applies it after any GitHub
 environment approvals. It never downloads a plan from a PR.
 
-Merging a PR does not deploy infrastructure or upload website files.
+## Static site deployment
+
+Every push to `master`, including a merged PR, starts
+[Terraform production](.github/workflows/terraform-apply.yaml). Only after
+both roots apply successfully does [site-sync](.github/workflows/site-sync.yaml)
+publish [site/public](site/public) from that same commit. 
+
+The sync uses `GCP_TF_KEY` in `GCP_Terraform` to upload changed files to
+`gs://thomas-duffy-prsnl-website-public`. It compares checksums, preserves
+subdirectories and leaves bucket-only objects in place.
 
 ## Terraform state
 
@@ -153,42 +162,11 @@ check the destination and preview the upload.
 
 ```sh
 bucket=$(terraform -chdir=terraform/gcp/website output -raw site_bucket_name)
-gcloud storage rsync --recursive --dry-run site/public "gs://$bucket"
+gcloud storage rsync --recursive --checksums-only --dry-run site/public "gs://$bucket"
 ```
 
 Verify the destination is `gs://thomas-duffy-prsnl-website-public` and only
 public files are listed. Repeat the sync without `--dry-run` to publish.
-The legacy GitHub Actions workflow remains manual and still needs updating.
-
-Before changing Squarespace, verify both A records directly against the new
-nameservers and restore any needed mail or verification records. Remove the
-old DNSSEC DS record at the registrar and wait for cached copies to expire
-before switching to the nameservers in `dns_name_servers`. Once delegation
-works, publish the new zone's DS record and verify DNSSEC. Follow the
-[Cloud DNS guidance](https://docs.cloud.google.com/dns/docs/registrars).
-The certificate can remain pending until both names resolve publicly to
-the load balancer. Once it is active, check that HTTP and `www` requests
-redirect to `https://thomasduffy.io` and preserve the path and query.
-
-## Original website deployment (2021)
-This [guide](https://cloud.google.com/storage/docs/hosting-static-website), serves as a decent high level walkthrough of the setup (which they do manually).
-
-### Terraform
-[Terraform](https://www.terraform.io/) is a super useful framework developed by HashiCorp which provides a declarative language (HCL) and accompanying cli `terraform` to manage your infrastructure like code (Infrastructure-as-Code / IaC). All you have to do is specify the infrastructure you want to provision (using the `provider` modules), and **BOOM** you've got infrastructure! And you don't have to remember all the steps to put your system in a working state. 
-
-The [website configuration](./terraform/gcp/website) provisions a managed zone for DNS, load balancers with redirect rules for HTTP -> HTTPS, and the Storage bucket containing the static assets that are the website itself.
-
-<< TODO: tidbits like service account IAM, account.json file, SSL cert in beta, how to integrate with Google domains >>
-
-### GitHub Actions
-GitHub Actions is essentially a CI/CD pipeline built into GitHub. The nice thing is it's free for a public repository! 
-
-The [GCS sync workflow](.github/workflows/workflow.yaml) runs manually via `workflow_dispatch` while the website infrastructure is being rebuilt. Pushes to `master` no longer trigger a deployment.
-
-Here we've made use of the following secrets that you can add to a GitHub repository:
-* `GCP_PROJECT_ID`: The project id where your infrastructure lives on GCP.
-* `GCP_SA_KEY`: This is your `account.json` file in base64 encoding. 
-* `GCS_BUCKET`: The name of the bucket you provisioned (should be equivalent to your site's URL)
 
 ### Frontend
 The static assets (e.g. the HTML pages and CSS configuration) live within [site/public](site/public). The beauty of the storage bucket approach is we can just place our assets in the bucket and they will get served by GCP as the "website" upon request. So, for now, we've just hand-written the HTML files to get this baby in the air.
